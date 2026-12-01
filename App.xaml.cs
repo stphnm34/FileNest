@@ -19,6 +19,25 @@ public partial class App : Application
         // The desktop layer has no normal window, so the app must not quit "when the last window closes".
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        // Windowless steps that run as administrator: saving settings, and the installer's setup.
+        if (e.Args is [ProtectedStore.SaveArg, var bundle, var checksum])
+        {
+            Shutdown(ProtectedStore.SaveAsAdministrator(bundle, checksum));
+            return;
+        }
+        if (e.Args is [ProtectedStore.SetupArg])
+        {
+            Shutdown(ProtectedStore.SetUpAsAdministrator());
+            return;
+        }
+
+        // The startup entry is PC-wide; only the locked account should get FileNest at sign-in.
+        if (e.Args.Contains(KioskSettings.AutoStartArg) && !KioskSettings.IsLocked)
+        {
+            Shutdown();
+            return;
+        }
+
         // The windowless helper that reopens a locked FileNest if it dies.
         if (e.Args is [KioskGuard.GuardArg, var id, var count] &&
             int.TryParse(id, out var processId) && int.TryParse(count, out var restarts))

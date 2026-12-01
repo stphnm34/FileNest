@@ -35,7 +35,8 @@ public sealed class AdminLoginWindow : Window
             panel.Children.Add(_confirm);
             panel.Children.Add(new TextBlock
             {
-                Text = "First time: choose a password (at least 4 characters). Remember it - there is no reset.",
+                Text = $"First time: choose a password (at least {AdminService.MinPasswordLength} characters) and remember it. " +
+                       "Windows will ask for administrator approval to save it.",
                 Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontSize = 11,
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
             });
@@ -54,9 +55,16 @@ public sealed class AdminLoginWindow : Window
     {
         if (_creating)
         {
-            if (_password.Password.Length < 4) { _message.Text = "Use at least 4 characters."; return; }
+            if (_password.Password.Length < AdminService.MinPasswordLength) { _message.Text = $"Use at least {AdminService.MinPasswordLength} characters."; return; }
             if (_password.Password != _confirm.Password) { _message.Text = "The two passwords don't match."; return; }
             AdminService.SetPassword(_password.Password);
+            var error = ProtectedStore.Commit();
+            if (error != null)
+            {
+                ProtectedStore.Unstage(ProtectedStore.PasswordFile);
+                _message.Text = error;
+                return;
+            }
             DialogResult = true;
         }
         else if (AdminService.Verify(_password.Password))

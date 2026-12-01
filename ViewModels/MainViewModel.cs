@@ -170,26 +170,33 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         IsAdmin = on;
         Rebuild();
-        Status = on ? "Admin mode: right-click apps or dock icons · + adds a folder" : "Logged out of admin mode";
+        Status = on ? "Admin mode: changes are saved when you leave it" : "Logged out of admin mode";
+    }
+
+    /// <summary>Goes back to what is saved, after unsaved admin changes are discarded.</summary>
+    public void ReloadSaved()
+    {
+        AdminService.Reload();
+        LayoutService.Reload();
+        foreach (var item in _all) item.IsHidden = AdminService.IsHidden(item.LaunchTarget);
+        Rebuild();
     }
 
     // ---- Home apps and custom folders (admin only) ---------------------------------------
     public RelayCommand<LibraryItem> ToggleHomeCommand => _toggleHome ??= new(item =>
     {
         if (!_isAdmin) return;
-        var error = LayoutService.SetOnHome(item.LaunchTarget, !item.IsOnHome);
+        LayoutService.SetOnHome(item.LaunchTarget, !item.IsOnHome);
         Rebuild();
-        ShowError(error);
     });
     private RelayCommand<LibraryItem>? _toggleHome;
 
     public void SetHomeApps(IEnumerable<string> launchTargets)
     {
         if (!_isAdmin) return;
-        var error = LayoutService.SetHome(launchTargets);
+        LayoutService.SetHome(launchTargets);
         Rebuild();
         Selected = Sidebar[0];
-        ShowError(error);
     }
 
     /// <summary>Why a folder can't be called this, or null if the name is fine.</summary>
@@ -207,18 +214,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void SaveFolder(CustomFolder? existing, string name, IEnumerable<string> launchTargets)
     {
         if (!_isAdmin) return;
-        var error = LayoutService.SaveFolder(existing, name, launchTargets);
+        LayoutService.SaveFolder(existing, name, launchTargets);
         Rebuild();
         Selected = Sidebar.FirstOrDefault(c => c.Title == name) ?? Sidebar[0];
-        ShowError(error);
     }
 
     public void DeleteFolder(CustomFolder folder)
     {
         if (!_isAdmin) return;
-        var error = LayoutService.DeleteFolder(folder);
+        LayoutService.DeleteFolder(folder);
         Rebuild();
-        ShowError(error);
     }
 
     /// <summary>Every scanned item, hidden or not (for the Manage window).</summary>

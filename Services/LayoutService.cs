@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 
 namespace FileNest.Services;
@@ -12,14 +11,10 @@ public sealed class CustomFolder
 
 /// <summary>
 /// What the admin arranged: the apps pinned to Home and the custom dock folders.
-/// Saved in %AppData%\FileNest\layout.json. Methods that save return an error message, or null on success.
+/// Kept in layout.json in the protected store (saved when the admin leaves admin mode).
 /// </summary>
 public static class LayoutService
 {
-    private static readonly string Dir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FileNest");
-    private static readonly string LayoutFile = Path.Combine(Dir, "layout.json");
-
     private sealed class Layout
     {
         public List<string> Home { get; set; } = [];
@@ -34,34 +29,37 @@ public static class LayoutService
     public static bool IsOnHome(string launchTarget) =>
         Current.Home.Contains(launchTarget, StringComparer.OrdinalIgnoreCase);
 
-    public static string? SetOnHome(string launchTarget, bool on)
+    public static void SetOnHome(string launchTarget, bool on)
     {
         Current.Home.RemoveAll(t => string.Equals(t, launchTarget, StringComparison.OrdinalIgnoreCase));
         if (on) Current.Home.Add(launchTarget);
-        return Save();
+        Save();
     }
 
-    public static string? SetHome(IEnumerable<string> launchTargets)
+    public static void SetHome(IEnumerable<string> launchTargets)
     {
         Current.Home = launchTargets.ToList();
-        return Save();
+        Save();
     }
 
     /// <summary>Creates a folder (existing = null) or updates one.</summary>
-    public static string? SaveFolder(CustomFolder? existing, string name, IEnumerable<string> launchTargets)
+    public static void SaveFolder(CustomFolder? existing, string name, IEnumerable<string> launchTargets)
     {
         var folder = existing;
         if (folder == null) Current.Folders.Add(folder = new CustomFolder());
         folder.Name = name;
         folder.Items = launchTargets.ToList();
-        return Save();
+        Save();
     }
 
-    public static string? DeleteFolder(CustomFolder folder)
+    public static void DeleteFolder(CustomFolder folder)
     {
         Current.Folders.Remove(folder);
-        return Save();
+        Save();
     }
+
+    /// <summary>Forget what was read, e.g. after unsaved changes are discarded.</summary>
+    public static void Reload() => _layout = null;
 
     private static Layout Current => _layout ??= Load();
 
@@ -69,33 +67,19 @@ public static class LayoutService
     {
         try
         {
-            if (File.Exists(LayoutFile))
+            var json = ProtectedStore.Read(ProtectedStore.LayoutFile);
+            if (json != null)
             {
-                var layout = JsonSerializer.Deserialize<Layout>(File.ReadAllText(LayoutFile)) ?? new Layout();
+                var layout = JsonSerializer.Deserialize<Layout>(json) ?? new Layout();
                 layout.Home ??= [];
                 layout.Folders ??= [];
                 return layout;
             }
         }
-        catch
-        {
-            // Keep the unreadable file so the next save doesn't destroy it.
-            try { File.Copy(LayoutFile, LayoutFile + ".bad", overwrite: true); } catch { }
-        }
+        catch { }
         return new Layout();
     }
 
-    private static string? Save()
-    {
-        try
-        {
-            Directory.CreateDirectory(Dir);
-            File.WriteAllText(LayoutFile, JsonSerializer.Serialize(Current));
-            return null;
-        }
-        catch (Exception ex)
-        {
-            return $"Could not save the layout: {ex.Message}";
-        }
-    }
+    private static void Save() =>
+        ProtectedStore.Stage(ProtectedStore.LayoutFile, JsonSerializer.Serialize(Current));
 }

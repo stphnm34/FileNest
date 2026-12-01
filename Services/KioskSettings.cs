@@ -1,55 +1,56 @@
-using System.IO;
+using System.Security.Principal;
 using System.Text.Json;
 using Microsoft.Win32;
 
 namespace FileNest.Services;
 
 /// <summary>
-/// Remembers whether locked (client PC) mode is on, in %AppData%\FileNest\settings.json,
-/// and makes FileNest start with Windows while it is.
+/// Whether locked (client PC) mode is on, and for which Windows account. Kept in the protected store.
+/// While it is on, a PC-wide startup entry (administrator-only) starts FileNest at sign-in.
 /// </summary>
 public static class KioskSettings
 {
-    private static readonly string Dir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FileNest");
-    private static readonly string SettingsFile = Path.Combine(Dir, "settings.json");
+    public const string AutoStartArg = "--autostart";
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunName = "FileNest";
 
-    private sealed record Settings(bool Locked);
+    private sealed record Settings(bool Locked, string? UserSid);
 
-    /// <summary>Off unless the admin turned it on.</summary>
-    public static bool IsLocked
+    private static string CurrentUser => WindowsIdentity.GetCurrent().User!.Value;
+
+    /// <summary>True only for the account the admin turned locked mode on in. Off by default.</summary>
+    public static bool IsLocked =>
+        Parse(ProtectedStore.Read(ProtectedStore.SettingsFile)) is { Locked: true } s && s.UserSid == CurrentUser;
+
+    /// <summary>Stages the choice for the current account; ProtectedStore.Commit() saves it.</summary>
+    public static void SetLocked(bool locked) => ProtectedStore.Stage(ProtectedStore.SettingsFile,
+        JsonSerializer.Serialize(new Settings(locked, CurrentUser)));
+
+    /// <summary>Runs as administrator, right after the settings are saved.</summary>
+    public static void UpdateStartupEntry(string settingsJson)
     {
-        get
-        {
-            try
-            {
-                return File.Exists(SettingsFile) &&
-                       JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsFile))?.Locked == true;
-            }
-            catch { return false; }
-        }
+        using var run = Registry.LocalMachine.CreateSubKey(RunKey);
+        if (Parse(settingsJson)?.Locked == true)
+            run.SetValue(RunName, $"\"{Environment.ProcessPath}\" {AutoStartArg}");
+        else
+            run.DeleteValue(RunName, throwOnMissingValue: false);
     }
 
-    /// <summary>Saves the choice and adds or removes the start-with-Windows entry. Returns an error, or null.</summary>
-    public static string? SetLocked(bool locked)
+    /// <summary>Version 1.0.0 added a per-user startup entry; remove it if it is still there.</summary>
+    public static void RemoveOldStartupEntry()
     {
         try
         {
-            using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
-            {
-                if (locked) run.SetValue(RunName, $"\"{Environment.ProcessPath}\"");
-                else run.DeleteValue(RunName, throwOnMissingValue: false);
-            }
-            Directory.CreateDirectory(Dir);
-            File.WriteAllText(SettingsFile, JsonSerializer.Serialize(new Settings(locked)));
-            return null;
+            using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            run?.DeleteValue(RunName, throwOnMissingValue: false);
         }
-        catch (Exception ex)
-        {
-            return $"Could not change locked mode: {ex.Message}";
-        }
+        catch { }
+    }
+
+    private static Settings? Parse(string? json)
+    {
+        try { return json == null ? null : JsonSerializer.Deserialize<Settings>(json); }
+        catch { return null; }
     }
 }

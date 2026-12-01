@@ -92,8 +92,48 @@ public partial class DesktopWindow : Window
     private void AskAdminLogin()
     {
         if (_viewModel.IsAdmin) return;
+        if (AdminService.CanImportOldSettings && !OfferImport()) return;
         if (ShowOnTop(new AdminLoginWindow { Owner = this }) == true)
             _viewModel.SetAdmin(true);
+    }
+
+    /// <summary>Offers to bring over settings saved by the earlier version. False = stop here.</summary>
+    private bool OfferImport()
+    {
+        var answer = MessageBox.Show(this,
+            "Import your earlier admin password, hidden apps, Home apps and folders?\n\n" +
+            "Yes: Windows asks for administrator approval, then you log in with your old password.\n" +
+            "No: start fresh with a new password.",
+            "FileNest", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return answer == MessageBoxResult.No;
+
+        var error = AdminService.ImportOldSettings();
+        if (error != null)
+        {
+            MessageBox.Show(this, error, "FileNest");
+            return false;
+        }
+        _viewModel.ReloadSaved();
+        return true;
+    }
+
+    /// <summary>
+    /// Saves unsaved admin changes (Windows asks for approval). If that fails, offers to discard them.
+    /// False = stay in admin mode.
+    /// </summary>
+    private bool SaveOrDiscard()
+    {
+        if (!ProtectedStore.HasChanges) return true;
+        var error = ProtectedStore.Commit();
+        if (error == null) return true;
+
+        if (MessageBox.Show(this, error + "\n\nDiscard your unsaved changes?", "FileNest",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return false;
+
+        ProtectedStore.Discard();
+        _viewModel.ReloadSaved();
+        return true;
     }
 
     // While locked this window sits behind everything, so its dialogs must be kept in front.
@@ -123,6 +163,11 @@ public partial class DesktopWindow : Window
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         if (ClosedWhileLocked) e.Cancel = true; // blocks Alt+F4 and other close requests
+        else if (!((App)Application.Current).IsSessionEnding && !SaveOrDiscard())
+        {
+            e.Cancel = true;
+            _adminExit = false;
+        }
         base.OnClosing(e);
     }
 
@@ -152,12 +197,16 @@ public partial class DesktopWindow : Window
                 "FileNest", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
             return;
 
-        var error = KioskSettings.SetLocked(turnOn);
+        // Saved straight away, together with any other unsaved admin changes.
+        KioskSettings.SetLocked(turnOn);
+        var error = ProtectedStore.Commit();
         if (error != null)
         {
+            ProtectedStore.Unstage(ProtectedStore.SettingsFile);
             MessageBox.Show(this, error, "FileNest");
             return;
         }
+        KioskSettings.RemoveOldStartupEntry();
         ApplyLock(turnOn);
     }
 
@@ -174,7 +223,10 @@ public partial class DesktopWindow : Window
         ShowOnTop(new ManageWindow(_viewModel.AllItems, _viewModel.RefreshView) { Owner = this });
     }
 
-    private void Logout_Click(object sender, RoutedEventArgs e) => _viewModel.SetAdmin(false);
+    private void Logout_Click(object sender, RoutedEventArgs e)
+    {
+        if (SaveOrDiscard()) _viewModel.SetAdmin(false);
+    }
 
     // ---- Home apps and custom folders (admin only) ----
     private void AddFolder_Click(object sender, RoutedEventArgs e) => EditFolder(null);
