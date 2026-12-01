@@ -1,0 +1,14 @@
+# Build output
+bin/
+obj/
+publish/
+
+# Editor and user-specific files
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Logs and temp files
+*.log
+*.tmp
