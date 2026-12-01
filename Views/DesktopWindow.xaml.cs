@@ -207,7 +207,7 @@ public partial class DesktopWindow : Window
         if (turnOn && MessageBox.Show(this,
                 "Turn on locked mode?\n\n" +
                 "• FileNest fills the main screen and stays behind other apps.\n" +
-                "• While FileNest is in front, only the taskbar's icons and clock show.\n" +
+                "• The taskbar is hidden until you unlock. Use Alt+Tab to switch apps.\n" +
                 "• It can't be closed or minimized.\n" +
                 "• It starts automatically when this Windows account signs in.\n\n" +
                 "To get out, log in as admin and click Lock or Exit. Make sure you know the admin password.",

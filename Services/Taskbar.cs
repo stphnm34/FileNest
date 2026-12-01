@@ -1,105 +1,61 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace FileNest.Services;
 
 /// <summary>
-/// The Windows taskbar on the main screen, as used by locked mode. While FileNest is in front only the
-/// corner (hidden icons, network, sound, clock) is shown; the real taskbar is simply clipped to that
-/// area, so the icons keep working. While another app is in front the whole taskbar is back.
+/// The Windows taskbar on the main screen. Locked mode hides all of it, over other apps too.
+/// It is also set to auto-hide meanwhile, so maximized apps and games can use the whole screen.
 /// </summary>
 public static class Taskbar
 {
-    // Remembers that we switched auto-hide off, so it can be switched back even after a crash.
-    private static readonly string AutoHideNote = Path.Combine(
+    // Remembers the auto-hide setting we found, so it can be put back even after a crash.
+    // (Version 1.0.3 used the same file when auto-hide had been on.)
+    private static readonly string Note = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FileNest", "taskbar-autohide");
 
-    /// <summary>An auto-hiding taskbar would take the corner off screen, so keep it on screen for now.</summary>
-    public static void KeepOnScreen()
-    {
-        var data = AppBar();
-        if ((SHAppBarMessage(ABM_GETSTATE, ref data).ToInt64() & ABS_AUTOHIDE) == 0) return;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(AutoHideNote)!);
-            File.WriteAllText(AutoHideNote, "auto-hide was on");
-        }
-        catch { return; } // can't promise to restore it, so don't change it
-        SetState(ABS_ALWAYSONTOP);
-    }
+    private const string WasOff = "auto-hide was off";
+    private const string WasOn = "auto-hide was on";
 
-    /// <summary>Puts the taskbar back the way it was: whole, and auto-hiding if it did before.</summary>
-    public static void Restore()
+    /// <summary>Called when locked mode starts.</summary>
+    public static void Remove()
     {
-        ShowCornerOnly(false);
         try
         {
-            if (!File.Exists(AutoHideNote)) return;
+            if (!File.Exists(Note)) // an existing note holds the original setting: keep it
+            {
+                var data = AppBar();
+                var on = (SHAppBarMessage(ABM_GETSTATE, ref data).ToInt64() & ABS_AUTOHIDE) != 0;
+                Directory.CreateDirectory(Path.GetDirectoryName(Note)!);
+                File.WriteAllText(Note, on ? WasOn : WasOff);
+            }
             SetState(ABS_AUTOHIDE);
-            File.Delete(AutoHideNote);
         }
-        catch { }
+        catch { } // can't promise to restore the setting, so leave it and only hide the taskbar
+        Hide();
     }
 
-    /// <summary>
-    /// Corner only while FileNest (or the desktop it covers) is the active window.
-    /// Called a few times a second, because the corner's width changes as icons come and go.
-    /// </summary>
-    public static void FollowActiveWindow()
+    /// <summary>Called a few times a second while locked, because Windows can bring the taskbar back.</summary>
+    public static void Hide()
     {
-        var active = GetForegroundWindow();
-        if (active == IntPtr.Zero) return; // between windows: leave it as it is
-
-        var name = new StringBuilder(64);
-        GetClassName(active, name, name.Capacity);
-        var kind = name.ToString();
-        GetWindowThreadProcessId(active, out var owner);
-
-        // The corner itself or one of its pop-ups (volume, network, calendar, hidden icons) is in use.
-        if (kind is "Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" || IsTrayPopup(owner))
-        {
-            return;
-        }
-
-        ShowCornerOnly(owner == Environment.ProcessId || kind is "Progman" or "WorkerW");
+        var taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar != IntPtr.Zero && IsWindowVisible(taskbar)) ShowWindow(taskbar, SW_HIDE);
     }
 
-    private static bool IsTrayPopup(int processId)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(processId);
-            return process.ProcessName is "ShellExperienceHost" or "ShellHost";
-        }
-        catch { return false; }
-    }
-
-    private static void ShowCornerOnly(bool cornerOnly)
+    /// <summary>Puts the taskbar and its auto-hide setting back the way they were.</summary>
+    public static void Restore()
     {
         var taskbar = FindWindow("Shell_TrayWnd", null);
         if (taskbar == IntPtr.Zero) return;
-        var clipped = GetWindowRgnBox(taskbar, out var current) != 0;
-
-        var corner = FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
-        if (!cornerOnly || corner == IntPtr.Zero)
+        if (GetWindowRgnBox(taskbar, out _) != 0) SetWindowRgn(taskbar, IntPtr.Zero, true); // 1.0.3 clipped it
+        if (!IsWindowVisible(taskbar)) ShowWindow(taskbar, SW_SHOWNA);
+        try
         {
-            if (clipped) SetWindowRgn(taskbar, IntPtr.Zero, true);
-            return;
+            if (!File.Exists(Note)) return;
+            SetState(File.ReadAllText(Note) == WasOff ? ABS_ALWAYSONTOP : ABS_AUTOHIDE);
+            File.Delete(Note);
         }
-
-        GetWindowRect(taskbar, out var bar);
-        GetWindowRect(corner, out var area);
-        var wanted = new RECT
-        {
-            Left = area.Left - bar.Left, Top = 0,
-            Right = area.Right - bar.Left, Bottom = bar.Bottom - bar.Top,
-        };
-        if (clipped && current.Equals(wanted)) return; // already right: don't redraw
-
-        var region = CreateRectRgn(wanted.Left, wanted.Top, wanted.Right, wanted.Bottom);
-        if (SetWindowRgn(taskbar, region, true) == 0) DeleteObject(region); // on success Windows owns it
+        catch { }
     }
 
     private static APPBARDATA AppBar() => new()
@@ -115,11 +71,12 @@ public static class Taskbar
         SHAppBarMessage(ABM_SETSTATE, ref data);
     }
 
+    private const int SW_HIDE = 0, SW_SHOWNA = 8;
     private const uint ABM_GETSTATE = 0x4, ABM_SETSTATE = 0xA;
     private const int ABS_AUTOHIDE = 0x1, ABS_ALWAYSONTOP = 0x2;
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct RECT(int Left, int Top, int Right, int Bottom);
+    private struct RECT { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct APPBARDATA
@@ -137,30 +94,15 @@ public static class Taskbar
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string? className, string? title);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? className, string? title);
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     [DllImport("user32.dll")]
-    private static extern bool GetWindowRect(IntPtr hwnd, out RECT area);
+    private static extern bool IsWindowVisible(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
 
     [DllImport("user32.dll")]
     private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(IntPtr handle);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int length);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int processId);
 }

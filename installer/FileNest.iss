@@ -1,6 +1,6 @@
 ; Inno Setup script for FileNest. Build it with build-installer.ps1 in the project folder.
 #define AppName "FileNest"
-#define AppVersion "1.0.3"
+#define AppVersion "1.0.4"
 #define AppExe "FileNest.exe"
 
 [Setup]

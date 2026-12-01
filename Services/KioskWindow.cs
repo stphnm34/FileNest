@@ -9,14 +9,14 @@ namespace FileNest.Services;
 /// <summary>
 /// Turns a window into the PC's "background": it fills the whole main screen, stays behind
 /// every other app, can't be moved or minimized, is left out of the taskbar and Alt+Tab,
-/// and stays on screen for "show desktop" (Win+D). Only the taskbar's corner (icons and clock) shows while FileNest is in front.
+/// and stays on screen for "show desktop" (Win+D). The whole taskbar stays hidden while locked.
 /// Blocking close is done by the window itself.
 /// </summary>
 public sealed class KioskWindow
 {
     private readonly Window _window;
     private readonly IntPtr _handle;
-    private readonly DispatcherTimer _taskbarTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _taskbarTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
 
     public bool IsLocked { get; private set; }
 
@@ -26,7 +26,7 @@ public sealed class KioskWindow
         _window = window;
         _handle = new WindowInteropHelper(window).Handle;
         HwndSource.FromHwnd(_handle)!.AddHook(WndProc);
-        _taskbarTimer.Tick += (_, _) => Taskbar.FollowActiveWindow();
+        _taskbarTimer.Tick += (_, _) => Taskbar.Hide();
     }
 
     public void Lock()
@@ -45,7 +45,7 @@ public sealed class KioskWindow
 
         IsLocked = true;
         Refit();
-        Taskbar.KeepOnScreen();
+        Taskbar.Remove();
         _taskbarTimer.Start();
     }
 
