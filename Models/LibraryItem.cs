@@ -39,6 +39,15 @@ public sealed class LibraryItem : System.ComponentModel.INotifyPropertyChanged
 
     public string HomeMenuText => _isOnHome ? "Remove from Home (admin)" : "Add to Home (admin)";
 
+    // ---- games (admin right-click menu); set before the item is (re)drawn ----
+
+    /// <summary>The category found by scanning, before any admin correction.</summary>
+    public Category? ScannedCategory { get; set; }
+
+    public bool ShowGameMenu { get; set; }
+
+    public string GameMenuText { get; set; } = "";
+
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Text under the icon.</summary>

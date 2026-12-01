@@ -34,6 +34,7 @@ public static class KioskGuard
         var started = app.StartTime;
 
         await app.WaitForExitAsync();
+        Taskbar.Restore(); // a killed app can't put the taskbar back itself
 
         // Exit code 0 = closed on purpose (admin exit, sign out, or closed while unlocked).
         if (app.ExitCode == 0 || !KioskSettings.IsLocked) return;

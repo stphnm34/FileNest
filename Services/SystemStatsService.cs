@@ -2,7 +2,10 @@ using System.Runtime.InteropServices;
 
 namespace FileNest.Services;
 
-/// <summary>Reads live CPU and memory use straight from Windows (no extra packages needed).</summary>
+/// <summary>Online = internet works. NoInternet = on a network, but no internet. Offline = no network.</summary>
+public enum InternetState { Unknown, Online, NoInternet, Offline }
+
+/// <summary>Reads live CPU, memory and internet status straight from Windows (no extra packages needed).</summary>
 public sealed class SystemStatsService
 {
     private ulong _prevIdle, _prevKernel, _prevUser;
@@ -36,6 +39,24 @@ public sealed class SystemStatsService
         var total = status.ullTotalPhys / gb;
         var used = (status.ullTotalPhys - status.ullAvailPhys) / gb;
         return ((int)status.dwMemoryLoad, used, total);
+    }
+
+    private static readonly Guid NetworkListManagerId = new("DCB00C01-570F-4A9B-8D69-199FDBA5723B");
+    private dynamic? _networks;
+
+    /// <summary>
+    /// Asks Windows (the same check behind its own network icon) whether the PC can reach the internet.
+    /// FileNest sends nothing over the network itself.
+    /// </summary>
+    public InternetState ReadInternet()
+    {
+        try
+        {
+            _networks ??= Activator.CreateInstance(Type.GetTypeFromCLSID(NetworkListManagerId)!)!;
+            if ((bool)_networks.IsConnectedToInternet) return InternetState.Online;
+            return (bool)_networks.IsConnected ? InternetState.NoInternet : InternetState.Offline;
+        }
+        catch { return InternetState.Unknown; }
     }
 
     private static ulong ToUlong(FILETIME t) => ((ulong)t.High << 32) | t.Low;

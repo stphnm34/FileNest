@@ -9,8 +9,15 @@ public sealed class CustomFolder
     public List<string> Items { get; set; } = [];
 }
 
+/// <summary>A game the admin added by choosing its file.</summary>
+public sealed class AddedGame
+{
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+}
+
 /// <summary>
-/// What the admin arranged: the apps pinned to Home and the custom dock folders.
+/// What the admin arranged: the apps pinned to Home, the custom dock folders and the games list.
 /// Kept in layout.json in the protected store (saved when the admin leaves admin mode).
 /// </summary>
 public static class LayoutService
@@ -19,9 +26,40 @@ public static class LayoutService
     {
         public List<string> Home { get; set; } = [];
         public List<CustomFolder> Folders { get; set; } = [];
+        public List<AddedGame> Games { get; set; } = [];
+
+        /// <summary>Admin corrections: launch target -> true "is a game" / false "is not a game".</summary>
+        public Dictionary<string, bool> GameMarks { get; set; } = [];
     }
 
     private static Layout? _layout;
+
+    public static IReadOnlyList<AddedGame> AddedGames => Current.Games;
+
+    public static void AddGame(string name, string path)
+    {
+        Current.Games.RemoveAll(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase));
+        Current.Games.Add(new AddedGame { Name = name, Path = path });
+        Save();
+    }
+
+    public static void RemoveGame(string path)
+    {
+        Current.Games.RemoveAll(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase));
+        Save();
+    }
+
+    /// <summary>The admin's correction for an item, or null if there is none.</summary>
+    public static bool? GameMark(string launchTarget) =>
+        Current.GameMarks.TryGetValue(launchTarget, out var isGame) ? isGame : null;
+
+    /// <summary>Pass null to go back to automatic detection.</summary>
+    public static void SetGameMark(string launchTarget, bool? isGame)
+    {
+        if (isGame is { } value) Current.GameMarks[launchTarget] = value;
+        else Current.GameMarks.Remove(launchTarget);
+        Save();
+    }
 
     public static IReadOnlyList<string> Home => Current.Home;
     public static IReadOnlyList<CustomFolder> Folders => Current.Folders;
@@ -73,6 +111,8 @@ public static class LayoutService
                 var layout = JsonSerializer.Deserialize<Layout>(json) ?? new Layout();
                 layout.Home ??= [];
                 layout.Folders ??= [];
+                layout.Games ??= [];
+                layout.GameMarks ??= [];
                 return layout;
             }
         }

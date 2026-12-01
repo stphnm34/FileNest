@@ -191,6 +191,10 @@
                                               Visibility="{Binding PlacementTarget.Tag.IsAdmin, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"
                                               Command="{Binding PlacementTarget.Tag.ToggleHomeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    <MenuItem Header="{Binding PlacementTarget.DataContext.GameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                              Visibility="{Binding PlacementTarget.DataContext.ShowGameMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding PlacementTarget.Tag.ToggleGameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                              CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                     <MenuItem Header="{Binding PlacementTarget.DataContext.HideMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               Visibility="{Binding PlacementTarget.Tag.IsAdmin, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"
                                               Command="{Binding PlacementTarget.Tag.ToggleHideCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -268,6 +272,9 @@
                     <Button Style="{StaticResource MenuBtn}" Content="Rescan" Command="{Binding RefreshCommand}" />
                     <Button Style="{StaticResource MenuBtn}" Content="Manage" Click="Manage_Click" ToolTip="Choose which apps appear in FileNest"
                             Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource MenuBtn}" Content="Add game" Click="AddGame_Click"
+                            ToolTip="Add a game by choosing its program or shortcut"
+                            Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}" />
                     <Button x:Name="LockButton" Style="{StaticResource MenuBtn}" Content="Lock: Off" Click="Lock_Click"
                             ToolTip="Locked mode: FileNest becomes the background and clients can't close it"
                             Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}" />
@@ -288,6 +295,16 @@
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <ItemsControl ItemsSource="{Binding SocialLinks}" Margin="0,0,12,0">
+                        <ItemsControl.Style>
+                            <Style TargetType="ItemsControl">
+                                <Style.Triggers>
+                                    <!-- Make room for the admin buttons on smaller screens -->
+                                    <DataTrigger Binding="{Binding IsAdmin}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ItemsControl.Style>
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Orientation="Horizontal" />
@@ -337,6 +354,16 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
+                    </Border>
+
+                    <!-- Internet: green = online, orange = network without internet, red = offline -->
+                    <Border x:Name="NetChip" CornerRadius="9" Padding="8,1" Margin="0,0,6,0" Background="#33FFFFFF"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="NetIcon" Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       Foreground="White" FontSize="11" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <TextBlock x:Name="NetText" Foreground="White" FontSize="11.5" FontWeight="SemiBold" Text="Internet --" />
+                        </StackPanel>
                     </Border>
 
                     <!-- Live CPU / RAM. Turns orange, then red, when the PC is getting slow. -->

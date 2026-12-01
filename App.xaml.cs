@@ -8,6 +8,7 @@ public partial class App : Application
 {
     private DesktopLayer? _layer;
     private Mutex? _singleInstance;
+    private bool _isMainInstance;
 
     /// <summary>True once Windows is signing out or shutting down (locked mode must not block that).</summary>
     public bool IsSessionEnding { get; private set; }
@@ -55,6 +56,8 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        _isMainInstance = true;
+        Taskbar.Restore(); // in case an earlier run was killed while it had changed the taskbar
 
         if (!e.Args.Contains("--desktop"))
         {
@@ -84,6 +87,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _layer?.Dispose();
+        if (_isMainInstance) Taskbar.Restore(); // helper copies must not touch it
         base.OnExit(e);
     }
 }

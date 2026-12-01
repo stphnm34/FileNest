@@ -33,6 +33,9 @@ public sealed class CategoryViewModel(string title, string glyph, IReadOnlyList<
     /// <summary>Set when this entry is a folder made by the admin.</summary>
     public Services.CustomFolder? Folder { get; init; }
 
+    /// <summary>Show the items in the order given (recently played) instead of the chosen sort.</summary>
+    public bool KeepOrder { get; init; }
+
     /// <summary>Keeps an empty folder in the dock so the admin can still edit it.</summary>
     public bool KeepWhenEmpty { get; init; }
 

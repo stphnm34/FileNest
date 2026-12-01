@@ -2,18 +2,21 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Shell;
+using System.Windows.Threading;
 
 namespace FileNest.Services;
 
 /// <summary>
-/// Turns a window into the PC's "background": it fills the main screen above the taskbar, stays behind
+/// Turns a window into the PC's "background": it fills the whole main screen, stays behind
 /// every other app, can't be moved or minimized, is left out of the taskbar and Alt+Tab,
-/// and stays on screen for "show desktop" (Win+D). Blocking close is done by the window itself.
+/// and stays on screen for "show desktop" (Win+D). Only the taskbar's corner (icons and clock) shows while FileNest is in front.
+/// Blocking close is done by the window itself.
 /// </summary>
 public sealed class KioskWindow
 {
     private readonly Window _window;
     private readonly IntPtr _handle;
+    private readonly DispatcherTimer _taskbarTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
     public bool IsLocked { get; private set; }
 
@@ -23,6 +26,7 @@ public sealed class KioskWindow
         _window = window;
         _handle = new WindowInteropHelper(window).Handle;
         HwndSource.FromHwnd(_handle)!.AddHook(WndProc);
+        _taskbarTimer.Tick += (_, _) => Taskbar.FollowActiveWindow();
     }
 
     public void Lock()
@@ -41,11 +45,15 @@ public sealed class KioskWindow
 
         IsLocked = true;
         Refit();
+        Taskbar.KeepOnScreen();
+        _taskbarTimer.Start();
     }
 
     public void Unlock()
     {
         IsLocked = false;
+        _taskbarTimer.Stop();
+        Taskbar.Restore();
         SetWindowLongPtr(_handle, GWLP_HWNDPARENT, IntPtr.Zero);
         SetStyle(GWL_EXSTYLE, GetStyle(GWL_EXSTYLE) & ~WS_EX_TOOLWINDOW);
         _window.ShowInTaskbar = true;
@@ -78,13 +86,9 @@ public sealed class KioskWindow
             area.Right - area.Left, area.Bottom - area.Top, SWP_NOACTIVATE);
     }
 
-    /// <summary>The main monitor minus the taskbar, in pixels.</summary>
-    private static RECT MainScreenArea()
-    {
-        var area = new RECT();
-        SystemParametersInfo(SPI_GETWORKAREA, 0, ref area, 0);
-        return area;
-    }
+    /// <summary>The whole main monitor (taskbar area included), in pixels. It always starts at 0,0.</summary>
+    private static RECT MainScreenArea() =>
+        new() { Right = GetSystemMetrics(SM_CXSCREEN), Bottom = GetSystemMetrics(SM_CYSCREEN) };
 
     private IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -129,7 +133,7 @@ public sealed class KioskWindow
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     private const int WM_SETTINGCHANGE = 0x1A, WM_WINDOWPOSCHANGING = 0x46, WM_DISPLAYCHANGE = 0x7E, WM_SYSCOMMAND = 0x112;
     private const int SC_SIZE = 0xF000, SC_MOVE = 0xF010, SC_MINIMIZE = 0xF020, SC_MAXIMIZE = 0xF030;
-    private const uint SPI_GETWORKAREA = 0x30;
+    private const int SM_CXSCREEN = 0, SM_CYSCREEN = 1;
     private static readonly IntPtr HWND_BOTTOM = new(1);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -161,6 +165,6 @@ public sealed class KioskWindow
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hwnd);
 
-    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
-    private static extern bool SystemParametersInfo(uint action, uint param, ref RECT value, uint update);
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 }

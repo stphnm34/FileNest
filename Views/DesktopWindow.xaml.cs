@@ -49,6 +49,22 @@ public partial class DesktopWindow : Window
         RamChip.ToolTip = $"{usedGb:0.0} GB of {totalGb:0.0} GB in use";
         CpuChip.Background = LoadColor(cpu);
         RamChip.Background = LoadColor(ram);
+        UpdateInternet();
+    }
+
+    private void UpdateInternet()
+    {
+        // Same colors as the CPU / RAM chips: green = fine, orange = problem, red = down.
+        var (text, tip, color) = _stats.ReadInternet() switch
+        {
+            InternetState.Online => ("Online", "This PC is connected to the internet", LoadColor(0)),
+            InternetState.NoInternet => ("No internet", "Connected to a network, but the internet isn't reachable", LoadColor(70)),
+            InternetState.Offline => ("Offline", "Not connected to any network", LoadColor(100)),
+            _ => ("Internet ?", "Windows could not report the internet status", (Brush)Brushes.Transparent),
+        };
+        NetText.Text = text;
+        NetChip.ToolTip = tip;
+        NetChip.Background = color;
     }
 
     // green = fine, orange = getting busy, red = slowing down
@@ -191,6 +207,7 @@ public partial class DesktopWindow : Window
         if (turnOn && MessageBox.Show(this,
                 "Turn on locked mode?\n\n" +
                 "• FileNest fills the main screen and stays behind other apps.\n" +
+                "• While FileNest is in front, only the taskbar's icons and clock show.\n" +
                 "• It can't be closed or minimized.\n" +
                 "• It starts automatically when this Windows account signs in.\n\n" +
                 "To get out, log in as admin and click Lock or Exit. Make sure you know the admin password.",
@@ -226,6 +243,21 @@ public partial class DesktopWindow : Window
     private void Logout_Click(object sender, RoutedEventArgs e)
     {
         if (SaveOrDiscard()) _viewModel.SetAdmin(false);
+    }
+
+    private void AddGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.IsAdmin) return;
+        var picker = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose the game's program or shortcut",
+            Filter = "Games and shortcuts|*.exe;*.lnk;*.url",
+            DereferenceLinks = false, // keep the shortcut: it may hold settings the game needs
+        };
+        if (picker.ShowDialog(this) != true) return;
+
+        var name = new AskNameWindow(System.IO.Path.GetFileNameWithoutExtension(picker.FileName)) { Owner = this };
+        if (ShowOnTop(name) == true) _viewModel.AddGame(name.GameName, picker.FileName);
     }
 
     // ---- Home apps and custom folders (admin only) ----

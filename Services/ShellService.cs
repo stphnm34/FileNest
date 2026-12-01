@@ -14,7 +14,11 @@ public static class ShellService
         try
         {
             // UseShellExecute = let Windows decide how to open it (default app, steam://, .lnk ...).
-            Process.Start(new ProcessStartInfo(item.LaunchTarget) { UseShellExecute = true });
+            var start = new ProcessStartInfo(item.LaunchTarget) { UseShellExecute = true };
+            // Many games only start properly from their own folder. (Shortcuts carry their own setting.)
+            if (item.LaunchTarget.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(item.LaunchTarget))
+                start.WorkingDirectory = Path.GetDirectoryName(item.LaunchTarget)!;
+            Process.Start(start);
             return null;
         }
         catch (Exception ex)
@@ -66,6 +70,12 @@ public static class ShellService
             return $"Couldn't open location: {ex.Message}";
         }
     }
+
+    /// <summary>The program a launch target starts: the .exe itself or a shortcut's target. Null if unknown.</summary>
+    public static string? ProgramPath(string launchTarget) =>
+        launchTarget.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? ResolveShortcut(launchTarget)
+        : launchTarget.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? launchTarget
+        : null;
 
     /// <summary>Reads where a .lnk shortcut points, using Windows' built-in WScript.Shell helper.</summary>
     private static string? ResolveShortcut(string lnkPath)

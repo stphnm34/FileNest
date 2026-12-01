@@ -26,6 +26,17 @@ public static class LibraryScanner
             if (SocialKeywords.Any(k => item.Name.Contains(k, StringComparison.OrdinalIgnoreCase)))
                 item.Category = Category.Social;
 
+        // Games from other launchers show up as ordinary apps; move them to Games.
+        // (Skip names Steam or Epic already reported, so a game isn't listed twice there.)
+        var known = items.Where(i => i.Category == Category.Games).Select(i => i.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await Task.Run(() =>
+        {
+            foreach (var item in items.Where(i => i.Category == Category.Apps && !known.Contains(i.Name)))
+                if (GameDetector.IsGame(item.Name, ShellService.ProgramPath(item.LaunchTarget)))
+                    item.Category = Category.Games;
+        });
+
         // Date + time used for sorting: when the file / shortcut / install folder last changed.
         foreach (var item in items.Where(i => i.Date == null))
         {
