@@ -2,6 +2,7 @@
 bin/
 obj/
 publish/
+installer/Output/
 
 # Editor and user-specific files
 .vs/
